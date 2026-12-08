@@ -1,11 +1,11 @@
+
+#mục đích là để xem thử hình dạng đồ thị
 import pandas as pd
 import networkx as nx
 import matplotlib.pyplot as plt
 
-# ==========================================
-# 1. Đọc dữ liệu cạnh
-# ==========================================
 
+# 1. Đọc dữ liệu cạnh
 edges = pd.read_csv(
     "Data_Fi/elliptic_txs_edgelist.csv"
 )
@@ -13,10 +13,7 @@ edges = pd.read_csv(
 print("Đọc dữ liệu thành công!")
 print(edges.head())
 
-# ==========================================
 # 2. Tạo đồ thị có hướng
-# ==========================================
-
 G = nx.from_pandas_edgelist(
     edges,
     source="txId1",
@@ -24,7 +21,7 @@ G = nx.from_pandas_edgelist(
     create_using=nx.DiGraph()
 )
 
-print("\n=====thông tin của đồ thị  =====")
+print("\nthông tin của đồ thị")
 print("Số node:", G.number_of_nodes())
 print("Số cạnh:", G.number_of_edges())
 
@@ -45,7 +42,7 @@ nodes = nx.single_source_shortest_path_length(
 
 subG = G.subgraph(nodes).copy()
 
-print("\n===== SUBGRAPH =====")
+print("\nSUBGRAPH")
 print("Số node:", subG.number_of_nodes())
 print("Số cạnh:", subG.number_of_edges())
 
@@ -61,20 +58,16 @@ for node in subG.nodes():
     else:
         colors.append("mediumorchid")    # Hàng xóm
 
-# ==========================================
-# 6. Tính vị trí node
-# ==========================================
 
+# 6. Tính vị trí node
 pos = nx.spring_layout(
     subG,
     seed=42,
     k=0.5
 )
 
-# ==========================================
-# 7. Tạo nền đen
-# ==========================================
 
+# 7. Tạo nền đen
 fig = plt.figure(
     figsize=(14, 10),
     facecolor="black"
@@ -83,10 +76,8 @@ fig = plt.figure(
 ax = plt.gca()
 ax.set_facecolor("black")
 
-# ==========================================
-# 8. Vẽ đồ thị có hướng
-# ==========================================
 
+# 8. Vẽ đồ thị có hướng
 nx.draw_networkx_nodes(
     subG,
     pos,
@@ -106,10 +97,8 @@ nx.draw_networkx_edges(
     arrowstyle="-|>"
 )
 
-# ==========================================
-# 9. Tiêu đề
-# ==========================================
 
+# 9. Tiêu đề
 plt.title(
     f"Directed 2-Hop Neighborhood of Node {start_node}",
     color="white",

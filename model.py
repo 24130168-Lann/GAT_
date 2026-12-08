@@ -59,7 +59,7 @@ class EllipticGAT(nn.Module):
     def forward(self, x, edge_index):
         """
         Forward pass bình thường
-        → Dùng khi train và predict
+         Dùng khi train và predict
         """
         # Layer 1
         x = F.dropout(x, p=self.dropout,
@@ -81,8 +81,8 @@ class EllipticGAT(nn.Module):
     def get_attention_weights(self, x, edge_index):
         """
          Trích xuất attention weights từng layer
-        → Dùng ở attention_analysis.ipynb
-        → Đây là cốt lõi của đề tài!
+         Dùng ở attention_analysis.ipynb
+        
 
         Returns:
             out             : output dự đoán
