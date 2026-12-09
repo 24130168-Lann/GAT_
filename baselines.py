@@ -160,6 +160,27 @@ if set(y.unique().tolist()) != {-1, 0, 1}:
     raise ValueError("Nhãn phải gồm đúng -1 (unknown), 0 (licit), 1 (illicit).")
 
 labeled_mask = y >= 0
+
+# Kiểm tra chính xác temporal split
+expected_masks = {
+    "train": labeled_mask & (t >= 1) & (t <= 29),
+    "validation": labeled_mask & (t >= 30) & (t <= 34),
+    "test": labeled_mask & (t >= 35) & (t <= 49),
+}
+
+actual_masks = {
+    "train": tr,
+    "validation": va,
+    "test": te,
+}
+
+for split_name, expected_mask in expected_masks.items():
+    if not torch.equal(actual_masks[split_name], expected_mask):
+        raise ValueError(
+            f"{split_name} mask không khớp với temporal split quy định."
+        )
+
+print("Temporal split validation: PASSED")
 if not torch.equal(tr | va | te, labeled_mask):
     raise ValueError("Train/validation/test masks không bao phủ chính xác toàn bộ node có nhãn.")
 if (tr & va).any() or (tr & te).any() or (va & te).any():
@@ -213,7 +234,6 @@ if num_features != MLP_CFG["in_ch"] or num_features != GCN_CFG["in_ch"]:
 
 
 # 4. MODEL DEFINITIONS
-
 class MLP(nn.Module):
     """Baseline không dùng đồ thị: chỉ sử dụng features của node."""
 
