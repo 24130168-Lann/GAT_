@@ -443,8 +443,6 @@ conv_self_loops = {
 
 
 # Giải phóng các model tạm dùng để đếm tham số
-
-
 del gat_for_count
 del gat_loop_model
 
@@ -571,20 +569,27 @@ def train_torch(model: nn.Module):
             raise RuntimeError(f"Validation AP không hợp lệ ở epoch {epoch}: {ap}")
 
         scheduler.step(ap)
-        if ap > best_ap + TRAIN_CFG["min_delta"]:
+                # 1. Lưu checkpoint nếu AP thực sự tốt hơn.
+        if ap > best_ap:
             best_ap = ap
             best_epoch = epoch
             best_epoch_lr = lr_used
             best_train_loss = last_loss
-            wait = 0
+
             best_state = {
                 key: value.detach().cpu().clone()
                 for key, value in model.state_dict().items()
-            } 
+            }
+
+        # 2. Early stopping chỉ tính tiến bộ có ý nghĩa.
+        if ap > best_ap_for_patience + TRAIN_CFG["min_delta"]:
+            best_ap_for_patience = ap
+            wait = 0
         else:
             wait += 1
-            if wait >= TRAIN_CFG["early_stopping_patience"]:
-                break
+
+        if wait >= TRAIN_CFG["early_stopping_patience"]:
+            break
 
     if best_state is None:
         raise RuntimeError("Không tạo được checkpoint hợp lệ (best_state rỗng).")
