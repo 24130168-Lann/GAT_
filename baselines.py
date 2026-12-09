@@ -532,6 +532,7 @@ def train_torch(model: nn.Module):
     )
 
     best_ap = -float("inf")
+    best_ap_for_patience = -float("inf")
     best_state = None
     best_epoch = 0
     best_epoch_lr = None
@@ -569,7 +570,7 @@ def train_torch(model: nn.Module):
             raise RuntimeError(f"Validation AP không hợp lệ ở epoch {epoch}: {ap}")
 
         scheduler.step(ap)
-                # 1. Lưu checkpoint nếu AP thực sự tốt hơn.
+        # 1. Lưu checkpoint nếu AP thực sự tốt hơn.
         if ap > best_ap:
             best_ap = ap
             best_epoch = epoch
