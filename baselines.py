@@ -212,135 +212,23 @@ if num_features != MLP_CFG["in_ch"] or num_features != GCN_CFG["in_ch"]:
     )
 
 
-# 4. GRAPH STATISTICS AND PARAMETER-MATCHED GCN
-n_self_loops = int((ei[0] == ei[1]).sum())
-if n_self_loops != 0:
-    raise ValueError(
-        "Dữ liệu đã có self-loop; GCNConv/GATConv mặc định sẽ tự thêm self-loop."
-    )
+# 4. MODEL DEFINITIONS
 
-indegree = torch.bincount(ei[1], minlength=num_nodes)
-test_timestep_mask = (t >= 35) & (t <= 49)
-
-graph_stats = {
-    "num_nodes": num_nodes,
-    "num_edges": num_edges,
-    "num_features": num_features,
-    "self_loops_in_data": n_self_loops,
-    "edges_after_conv_add_self_loops": num_edges + num_nodes,
-    "frac_nodes_indegree0": float((indegree == 0).float().mean()),
-    "frac_labeled_test_nodes_indegree0": float((indegree[te] == 0).float().mean()),
-    "frac_all_test_timestep_nodes_indegree0": float(
-        (indegree[test_timestep_mask] == 0).float().mean()
-    ),
-    "directed_edges_preserved": True,
-    "cross_timestep_edges": 0,
-}
-
-
-def n_params(model: nn.Module) -> int:
-    return sum(p.numel() for p in model.parameters() if p.requires_grad)
-
-
-gat_for_count = EllipticGAT(**GAT_CFG)
-gat_params = n_params(gat_for_count)
-
-gcn_default_params = n_params(GCNConv(num_features, GCN_CFG["hidden"]))
-# Chọn hidden dimension có số tham số GCN gần bằng GAT nhất.
-MATCH_H = min(
-    range(64, 1024),
-    key=lambda hidden: abs(
-        n_params(GCN(in_ch=num_features, hidden=hidden)) - gat_params
-    ),
-)
-gcn_match_params = n_params(GCN(in_ch=num_features, hidden=MATCH_H))
-match_relative_error = abs(gcn_match_params - gat_params) / gat_params
-
-param_counts = {
-    "RF": None,
-    "RF_bal": None,
-    "MLP": n_params(MLP(**MLP_CFG)),
-    "GCN": n_params(GCN(**GCN_CFG)),
-    "GCN_match": gcn_match_params,
-    "GAT": gat_params,
-}
-
-# Kiểm tra self-loop ở cả ba lớp GAT, không chỉ conv1.
-gat_loop_model = EllipticGAT(**GAT_CFG)
-conv_self_loops = {
-    "GCNConv": bool(GCNConv(num_features, GCN_CFG["hidden"]).add_self_loops),
-    "GATConv_layer1": bool(gat_loop_model.conv1.add_self_loops),
-    "GATConv_layer2": bool(gat_loop_model.conv2.add_self_loops),
-    "GATConv_layer3": bool(gat_loop_model.conv3.add_self_loops),
-}
-
-del gat_for_count, gat_loop_model
-
-gc.collect()
-
-if not all(conv_self_loops.values()):
-    raise RuntimeError(
-        f"GCN và các lớp GAT không cùng bật self-loop: {conv_self_loops}"
-    )
-if match_relative_error > 0.01:
-    raise RuntimeError(
-        f"GCN-match chưa đạt sai lệch tham số <=1%: {match_relative_error:.4%}"
-    )
-
-print("DEVICE:", device)
-if torch.cuda.is_available():
-    print("GPU:", torch.cuda.get_device_name(0))
-print("PARAMETER COUNTS:", param_counts)
-print(f"GCN-match hidden={MATCH_H}; sai lệch tham số={match_relative_error:.4%}")
-print("CONV SELF-LOOPS:", conv_self_loops)
-print("GRAPH STATISTICS:", graph_stats)
-
-
-# Kiểm tra self-loop ở cả ba lớp GAT, không chỉ conv1.
-gat_loop_model = EllipticGAT(**GAT_CFG)
-conv_self_loops = {
-    "GCNConv": bool(GCNConv(num_features, GCN_CFG["hidden"]).add_self_loops),
-    "GATConv_layer1": bool(gat_loop_model.conv1.add_self_loops),
-    "GATConv_layer2": bool(gat_loop_model.conv2.add_self_loops),
-    "GATConv_layer3": bool(gat_loop_model.conv3.add_self_loops),
-}
-
-del gat_for_count, gat_loop_model
-
-gc.collect()
-
-if not all(conv_self_loops.values()):
-    raise RuntimeError(
-        f"GCN và các lớp GAT không cùng bật self-loop: {conv_self_loops}"
-    )
-if match_relative_error > 0.01:
-    raise RuntimeError(
-        f"GCN-match chưa đạt sai lệch tham số <=1%: {match_relative_error:.4%}"
-    )
-
-print("DEVICE:", device)
-if torch.cuda.is_available():
-    print("GPU:", torch.cuda.get_device_name(0))
-print("PARAMETER COUNTS:", param_counts)
-print(f"GCN-match hidden={MATCH_H}; sai lệch tham số={match_relative_error:.4%}")
-print("CONV SELF-LOOPS:", conv_self_loops)
-print("GRAPH STATISTICS:", graph_stats)
-
-
-
-# 5. MODEL DEFINITIONS
 class MLP(nn.Module):
     """Baseline không dùng đồ thị: chỉ sử dụng features của node."""
 
     def __init__(self, in_ch=165, hidden=128, dropout=0.3):
         super().__init__()
+
         self.net = nn.Sequential(
             nn.Linear(in_ch, hidden),
             nn.ReLU(),
             nn.Dropout(dropout),
+
             nn.Linear(hidden, hidden // 2),
             nn.ReLU(),
             nn.Dropout(dropout),
+
             nn.Linear(hidden // 2, 2),
         )
 
@@ -353,18 +241,244 @@ class GCN(nn.Module):
 
     def __init__(self, in_ch=165, hidden=128, out_ch=2, dropout=0.3):
         super().__init__()
+
         self.dropout = dropout
+
         self.c1 = GCNConv(in_ch, hidden)
         self.c2 = GCNConv(hidden, hidden)
         self.c3 = GCNConv(hidden, out_ch)
 
     def forward(self, x, edge_index):
-        x = F.dropout(x, p=self.dropout, training=self.training)
+        x = F.dropout(
+            x, p=self.dropout, training=self.training
+        )
+
         x = F.relu(self.c1(x, edge_index))
-        x = F.dropout(x, p=self.dropout, training=self.training)
+
+        x = F.dropout(
+            x, p=self.dropout, training=self.training
+        )
+
         x = F.relu(self.c2(x, edge_index))
-        x = F.dropout(x, p=self.dropout, training=self.training)
-        return F.log_softmax(self.c3(x, edge_index), dim=1)
+
+        x = F.dropout(
+            x, p=self.dropout, training=self.training
+        )
+
+        return F.log_softmax(
+            self.c3(x, edge_index), dim=1
+        )
+
+
+
+# 5. GRAPH STATISTICS AND PARAMETER-MATCHED GCN
+# Kiểm tra self-loop trong Edgelist gốc
+n_self_loops = int((ei[0] == ei[1]).sum())
+
+if n_self_loops != 0:
+    raise ValueError(
+        "Dữ liệu đã có self-loop; "
+        "GCNConv/GATConv sẽ xử lý self-loop mặc định."
+    )
+
+
+# Tính in-degree của các node
+indegree = torch.bincount(
+    ei[1],
+    minlength=num_nodes
+)
+
+test_timestep_mask = (
+    (t >= 35) & (t <= 49)
+)
+
+
+# Thống kê cấu trúc đồ thị
+graph_stats = {
+    "num_nodes": num_nodes,
+
+    "num_edges": num_edges,
+
+    "num_features": num_features,
+
+    "self_loops_in_data": n_self_loops,
+
+    "edges_after_conv_add_self_loops": (
+        num_edges + num_nodes
+    ),
+
+    "frac_nodes_indegree0": float(
+        (indegree == 0).float().mean()
+    ),
+
+    "frac_labeled_test_nodes_indegree0": float(
+        (indegree[te] == 0).float().mean()
+    ),
+
+    "frac_all_test_timestep_nodes_indegree0": float(
+        (indegree[test_timestep_mask] == 0).float().mean()
+    ),
+
+    "directed_edges_preserved": True,
+
+    "cross_timestep_edges": 0,
+}
+
+
+# Đếm số lượng tham số có thể huấn luyện
+def n_params(model: nn.Module) -> int:
+    return sum(
+        p.numel()
+        for p in model.parameters()
+        if p.requires_grad
+    )
+
+
+
+# Tính số tham số GAT
+gat_for_count = EllipticGAT(**GAT_CFG)
+
+gat_params = n_params(gat_for_count)
+
+
+
+# Tìm Hidden phù hợp cho GCN-match
+# Chọn hidden dimension có số tham số GCN
+# gần bằng số tham số của GAT nhất.
+
+MATCH_H = min(
+    range(64, 1024),
+
+    key=lambda hidden: abs(
+        n_params(
+            GCN(
+                in_ch=num_features,
+                hidden=hidden
+            )
+        ) - gat_params
+    )
+)
+
+
+# Tính số tham số GCN-match
+gcn_match_params = n_params(
+    GCN(
+        in_ch=num_features,
+        hidden=MATCH_H
+    )
+)
+
+
+match_relative_error = (
+    abs(gcn_match_params - gat_params)
+    / gat_params
+)
+
+
+
+# Thống kê số lượng tham số các mô hình
+param_counts = {
+    "RF": None,
+
+    "RF_bal": None,
+
+    "MLP": n_params(
+        MLP(**MLP_CFG)
+    ),
+
+    "GCN": n_params(
+        GCN(**GCN_CFG)
+    ),
+
+    "GCN_match": gcn_match_params,
+
+    "GAT": gat_params,
+}
+
+
+
+# Kiểm tra self-loop của GCN và cả 3 GATConv layers
+gat_loop_model = EllipticGAT(**GAT_CFG)
+
+conv_self_loops = {
+    "GCNConv": bool(
+        GCNConv(
+            num_features,
+            GCN_CFG["hidden"]
+        ).add_self_loops
+    ),
+
+    "GATConv_layer1": bool(
+        gat_loop_model.conv1.add_self_loops
+    ),
+
+    "GATConv_layer2": bool(
+        gat_loop_model.conv2.add_self_loops
+    ),
+
+    "GATConv_layer3": bool(
+        gat_loop_model.conv3.add_self_loops
+    ),
+}
+
+
+# Giải phóng các model tạm dùng để đếm tham số
+
+
+del gat_for_count
+del gat_loop_model
+
+gc.collect()
+
+
+# Kiểm tra điều kiện
+if not all(conv_self_loops.values()):
+    raise RuntimeError(
+        "GCN và GAT chưa thống nhất self-loop: "
+        f"{conv_self_loops}"
+    )
+
+
+if match_relative_error > 0.01:
+    raise RuntimeError(
+        "GCN-match chưa đạt sai lệch tham số <= 1%: "
+        f"{match_relative_error:.4%}"
+    )
+
+
+
+# Hiển thị kết quả
+print("GRAPH AND MODEL CONFIGURATION")
+
+
+print(f"Device: {device}")
+
+if torch.cuda.is_available():
+    print(f"GPU: {torch.cuda.get_device_name(0)}")
+
+print("\nPARAMETER COUNTS")
+
+for name, count in param_counts.items():
+    print(
+        f"{name:<12}: "
+        f"{count if count is not None else 'N/A'}"
+    )
+
+print(f"\nGCN-match hidden: {MATCH_H}")
+
+print(
+    f"Parameter difference: "
+    f"{match_relative_error:.4%}"
+)
+
+print("\nSELF-LOOP CONFIGURATION")
+for name, enabled in conv_self_loops.items():
+    print(f"{name:<20}: {enabled}")
+
+print("\nGRAPH STATISTICS")
+for name, value in graph_stats.items():
+    print(f"{name:<45}: {value}")
+
 
 # 6. TRAIN NEURAL MODELS
 def train_torch(model: nn.Module):
